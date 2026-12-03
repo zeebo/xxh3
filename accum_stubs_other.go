@@ -26,6 +26,7 @@ func accumBlockNEON(acc *[8]u64, data, key unsafe.Pointer)       { panic("unreac
 func accumBlocksAVX2(acc *[8]u64, data, key unsafe.Pointer, blocks u64)   { panic("unreachable") }
 func accumBlocksAVX512(acc *[8]u64, data, key unsafe.Pointer, blocks u64) { panic("unreachable") }
 func accumBlocksSSE(acc *[8]u64, data, key unsafe.Pointer, blocks u64)    { panic("unreachable") }
+func accumBlocksNEON(acc *[8]u64, data, key unsafe.Pointer, blocks u64)   { panic("unreachable") }
 
 func withAVX512(cb func())  { cb() }
 func withAVX2(cb func())    { cb() }

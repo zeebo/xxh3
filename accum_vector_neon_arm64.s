@@ -288,3 +288,28 @@ TEXT ·accumBlockNEON(SB), NOSPLIT, $0-24
 
 	STORE
 	RET
+
+// func accumBlocksNEON(acc *[8]uint64, data *byte, key *byte, blocks uint64)
+// Processes blocks (at least one) of 1024 bytes, each with a scramble, keeping
+// the accumulators in registers between blocks.
+TEXT ·accumBlocksNEON(SB), NOSPLIT, $0-32
+	MOVD acc+0(FP), R0
+	MOVD data+8(FP), R1
+	MOVD key+16(FP), R2
+	MOVD blocks+24(FP), R3
+
+	LOAD
+
+	// Load prime constant for scramble
+	MOVD $prime_neon<>(SB), R4
+	VLD1 (R4), [V0.D2]
+	MOVD $0x9e3779b1, R19
+
+blocks_loop:
+	BLOCK
+	ADD  $1024, R1, R1
+	SUBS $1, R3, R3
+	BNE  blocks_loop
+
+	STORE
+	RET

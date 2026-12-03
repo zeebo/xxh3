@@ -183,13 +183,11 @@ func accumBlocks(acc *[8]u64, data, key ptr, n u64) {
 		accumBlocksAVX2(acc, data, key, n)
 	case hasSSE2:
 		accumBlocksSSE(acc, data, key, n)
+	case hasNEON:
+		accumBlocksNEON(acc, data, key, n)
 	default:
 		for ; n > 0; n-- {
-			if hasNEON {
-				accumBlockNEON(acc, data, key)
-			} else {
-				accumBlockScalar(acc, data, key)
-			}
+			accumBlockScalar(acc, data, key)
 			data = unsafe.Add(data, _block)
 		}
 	}
