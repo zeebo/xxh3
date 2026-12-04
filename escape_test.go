@@ -1,10 +1,6 @@
 package xxh3
 
-import (
-	"testing"
-
-	"github.com/zeebo/assert"
-)
+import "testing"
 
 func TestEscapes(t *testing.T) {
 	cases := []struct {
@@ -47,7 +43,9 @@ func TestEscapes(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, testing.AllocsPerRun(100, c.fn), 0.0)
+			if got := testing.AllocsPerRun(100, c.fn); got != 0 {
+				t.Fatalf("got %v allocs, want 0", got)
+			}
 		})
 	}
 }
