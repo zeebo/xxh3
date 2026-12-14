@@ -8,6 +8,8 @@ import (
 
 // AVX512 can be used for very long blocks.
 func AVX512() {
+	ConstraintExpr("!purego,!tinygo")
+
 	// Lay out the prime constant in memory, copy it so no unpack is needed.
 	primeData := GLOBL("prime_avx512", RODATA|NOPTR)
 	for i := 0; i < 64; i += 8 {
