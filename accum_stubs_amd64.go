@@ -47,6 +47,7 @@ func accumNEON(acc *[8]u64, data, key unsafe.Pointer, len u64) { panic("unreacha
 func accumBlockNEON(acc *[8]u64, data, key unsafe.Pointer)     { panic("unreachable") }
 
 func accumBlocksNEON(acc *[8]u64, data, key unsafe.Pointer, blocks u64) { panic("unreachable") }
+func initSecretNEON(secret, key unsafe.Pointer, seed u64)               { panic("unreachable") }
 
 func withOverrides(avx512, avx2, sse2 bool, cb func()) {
 	avx512Orig, avx2Orig, sse2Orig := hasAVX512, hasAVX2, hasSSE2

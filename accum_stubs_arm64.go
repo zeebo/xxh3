@@ -22,6 +22,12 @@ func accumBlockNEON(acc *[8]u64, data, key unsafe.Pointer)
 //go:noescape
 func accumBlocksNEON(acc *[8]u64, data, key unsafe.Pointer, blocks u64)
 
+// initSecretNEON writes key to secret with seed added to the low word and
+// subtracted from the high word of each 16 bytes.
+//
+//go:noescape
+func initSecretNEON(secret, key unsafe.Pointer, seed u64)
+
 func accumAVX2(acc *[8]u64, data, key unsafe.Pointer, len u64)   { panic("unreachable") }
 func accumSSE(acc *[8]u64, data, key unsafe.Pointer, len u64)    { panic("unreachable") }
 func accumBlockAVX2(acc *[8]u64, data, key unsafe.Pointer)       { panic("unreachable") }

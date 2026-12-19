@@ -46,6 +46,15 @@ func TestAccumBlocksNEON(t *testing.T) {
 				t.Fatalf("%s: length %d: %x != %x", k.name, l, got, want)
 			}
 		}
+		// Every count of stripes in the last block, after 0, 1 and 2 whole blocks.
+		for l := u64(_stripe); l <= 3*_block+_stripe; l++ {
+			got, want := start, start
+			accumNEON(&got, ptr(&data[1]), k.k, l)
+			accumScalar(&want, ptr(&data[1]), k.k, l)
+			if got != want {
+				t.Fatalf("%s: length %d: %x != %x", k.name, l, got, want)
+			}
+		}
 	}
 }
 
