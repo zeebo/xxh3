@@ -97,7 +97,7 @@ GLOBL prime_neon<>(SB), RODATA|NOPTR, $16
 	VADD   V6.D2, V12.D2, V12.D2        \
 	VADD   V7.D2, V13.D2, V13.D2
 
-// STRIPE is ROUND with the key read from koff(kbase).
+// STRIPE is ROUND with all of the key read from koff(kbase).
 #define STRIPE(dbase, doff, kbase, koff) \
 	FMOVQ (koff)(kbase), F20            \
 	FMOVQ (koff+16)(kbase), F21         \
@@ -141,7 +141,7 @@ GLOBL prime_neon<>(SB), RODATA|NOPTR, $16
 	SCRAMBLE_SCALAR(176, R8) \
 	SCRAMBLE_SCALAR(184, R9)
 
-// BLOCK accumulates the 1024 bytes (16 stripes) at (R1) and scrambles.
+// STRIPE0-STRIPE15 accumulate stripes 0-15 of the block at (R1), in order.
 //
 // Stripe n reads data[64n:64n+64] and key[8n:8n+64]. The key advances by only
 // 8 bytes per stripe, so two stripes later the same key bytes are used one
@@ -150,61 +150,110 @@ GLOBL prime_neon<>(SB), RODATA|NOPTR, $16
 // vector into V20-V22 (even stripes) or V23-V25 (odd stripes), and one word
 // into R12/R13, with the registers rotating roles.
 //
-// The second half is addressed from R7 to keep the LDP offsets encodable.
+// STRIPE8 points R7 at the second half, which keeps the LDP offsets encodable.
+#define STRIPE0 \
+	FMOVQ 0(R2), F20                      \
+	FMOVQ 16(R2), F21                     \
+	FMOVQ 32(R2), F22                     \
+	LDP   48(R2), (R12, R13)              \
+	ROUND(R1, 0, V20, V21, V22, R12, R13)
+
+#define STRIPE1 \
+	FMOVQ 8(R2), F23                       \
+	FMOVQ 24(R2), F24                      \
+	FMOVQ 40(R2), F25                      \
+	MOVD  64(R2), R12                      \
+	ROUND(R1, 64, V23, V24, V25, R13, R12)
+
+#define STRIPE2 \
+	FMOVQ 48(R2), F20                       \
+	MOVD  72(R2), R13                       \
+	ROUND(R1, 128, V21, V22, V20, R12, R13)
+
+#define STRIPE3 \
+	FMOVQ 56(R2), F23                       \
+	MOVD  80(R2), R12                       \
+	ROUND(R1, 192, V24, V25, V23, R13, R12)
+
+#define STRIPE4 \
+	FMOVQ 64(R2), F21                       \
+	MOVD  88(R2), R13                       \
+	ROUND(R1, 256, V22, V20, V21, R12, R13)
+
+#define STRIPE5 \
+	FMOVQ 72(R2), F24                       \
+	MOVD  96(R2), R12                       \
+	ROUND(R1, 320, V25, V23, V24, R13, R12)
+
+#define STRIPE6 \
+	FMOVQ 80(R2), F22                       \
+	MOVD  104(R2), R13                      \
+	ROUND(R1, 384, V20, V21, V22, R12, R13)
+
+#define STRIPE7 \
+	FMOVQ 88(R2), F25                       \
+	MOVD  112(R2), R12                      \
+	ROUND(R1, 448, V23, V24, V25, R13, R12)
+
+#define STRIPE8 \
+	ADD   $512, R1, R7                    \
+	FMOVQ 96(R2), F20                     \
+	MOVD  120(R2), R13                    \
+	ROUND(R7, 0, V21, V22, V20, R12, R13)
+
+#define STRIPE9 \
+	FMOVQ 104(R2), F23                     \
+	MOVD  128(R2), R12                     \
+	ROUND(R7, 64, V24, V25, V23, R13, R12)
+
+#define STRIPE10 \
+	FMOVQ 112(R2), F21                      \
+	MOVD  136(R2), R13                      \
+	ROUND(R7, 128, V22, V20, V21, R12, R13)
+
+#define STRIPE11 \
+	FMOVQ 120(R2), F24                      \
+	MOVD  144(R2), R12                      \
+	ROUND(R7, 192, V25, V23, V24, R13, R12)
+
+#define STRIPE12 \
+	FMOVQ 128(R2), F22                      \
+	MOVD  152(R2), R13                      \
+	ROUND(R7, 256, V20, V21, V22, R12, R13)
+
+#define STRIPE13 \
+	FMOVQ 136(R2), F25                      \
+	MOVD  160(R2), R12                      \
+	ROUND(R7, 320, V23, V24, V25, R13, R12)
+
+#define STRIPE14 \
+	FMOVQ 144(R2), F20                      \
+	MOVD  168(R2), R13                      \
+	ROUND(R7, 384, V21, V22, V20, R12, R13)
+
+#define STRIPE15 \
+	FMOVQ 152(R2), F23                      \
+	MOVD  176(R2), R12                      \
+	ROUND(R7, 448, V24, V25, V23, R13, R12)
+
+// BLOCK accumulates the 1024 bytes (16 stripes) at (R1) and scrambles.
 #define BLOCK \
-	FMOVQ  0(R2), F20                       \
-	FMOVQ  16(R2), F21                      \
-	FMOVQ  32(R2), F22                      \
-	LDP    48(R2), (R12, R13)               \
-	ROUND(R1, 0, V20, V21, V22, R12, R13)   \
-	FMOVQ  8(R2), F23                       \
-	FMOVQ  24(R2), F24                      \
-	FMOVQ  40(R2), F25                      \
-	MOVD   64(R2), R12                      \
-	ROUND(R1, 64, V23, V24, V25, R13, R12)  \
-	FMOVQ  48(R2), F20                      \
-	MOVD   72(R2), R13                      \
-	ROUND(R1, 128, V21, V22, V20, R12, R13) \
-	FMOVQ  56(R2), F23                      \
-	MOVD   80(R2), R12                      \
-	ROUND(R1, 192, V24, V25, V23, R13, R12) \
-	FMOVQ  64(R2), F21                      \
-	MOVD   88(R2), R13                      \
-	ROUND(R1, 256, V22, V20, V21, R12, R13) \
-	FMOVQ  72(R2), F24                      \
-	MOVD   96(R2), R12                      \
-	ROUND(R1, 320, V25, V23, V24, R13, R12) \
-	FMOVQ  80(R2), F22                      \
-	MOVD   104(R2), R13                     \
-	ROUND(R1, 384, V20, V21, V22, R12, R13) \
-	FMOVQ  88(R2), F25                      \
-	MOVD   112(R2), R12                     \
-	ROUND(R1, 448, V23, V24, V25, R13, R12) \
-	ADD    $512, R1, R7                     \
-	FMOVQ  96(R2), F20                      \
-	MOVD   120(R2), R13                     \
-	ROUND(R7, 0, V21, V22, V20, R12, R13)   \
-	FMOVQ  104(R2), F23                     \
-	MOVD   128(R2), R12                     \
-	ROUND(R7, 64, V24, V25, V23, R13, R12)  \
-	FMOVQ  112(R2), F21                     \
-	MOVD   136(R2), R13                     \
-	ROUND(R7, 128, V22, V20, V21, R12, R13) \
-	FMOVQ  120(R2), F24                     \
-	MOVD   144(R2), R12                     \
-	ROUND(R7, 192, V25, V23, V24, R13, R12) \
-	FMOVQ  128(R2), F22                     \
-	MOVD   152(R2), R13                     \
-	ROUND(R7, 256, V20, V21, V22, R12, R13) \
-	FMOVQ  136(R2), F25                     \
-	MOVD   160(R2), R12                     \
-	ROUND(R7, 320, V23, V24, V25, R13, R12) \
-	FMOVQ  144(R2), F20                     \
-	MOVD   168(R2), R13                     \
-	ROUND(R7, 384, V21, V22, V20, R12, R13) \
-	FMOVQ  152(R2), F23                     \
-	MOVD   176(R2), R12                     \
-	ROUND(R7, 448, V24, V25, V23, R13, R12) \
+	STRIPE0      \
+	STRIPE1      \
+	STRIPE2      \
+	STRIPE3      \
+	STRIPE4      \
+	STRIPE5      \
+	STRIPE6      \
+	STRIPE7      \
+	STRIPE8      \
+	STRIPE9      \
+	STRIPE10     \
+	STRIPE11     \
+	STRIPE12     \
+	STRIPE13     \
+	STRIPE14     \
+	STRIPE15     \
 	SCRAMBLE_ALL
 
 // func accumNEON(acc *[8]uint64, data *byte, key *byte, len uint64)
@@ -237,36 +286,61 @@ accum:
 	// If no remaining bytes, we're done
 	CBZ R3, done
 
-	// Compute number of full stripes: R6 = (R3-1) / 64
+	// The last 64 bytes, at R4, are a stripe of their own. R6 = (R3-1) / 64
+	// full stripes come before it, at most 15, with the keys of a block.
 	SUB $1, R3, R6
 	LSR $6, R6, R6
+	ADD R3, R1, R4
+	SUB $64, R4, R4
 	CBZ R6, finalize
-
-	MOVD $0, R4 // key offset
-
-accum_loop:
-	// Process one 64-byte stripe
-	ADD R4, R2, R5
-	STRIPE(R1, 0, R5, 0)
-
-	ADD  $64, R1, R1
-	SUB  $64, R3, R3
-	ADD  $8, R4, R4
-	AND  $127, R4, R4
+	STRIPE0
 	SUBS $1, R6, R6
-	BNE  accum_loop
+	BEQ  finalize
+	STRIPE1
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE2
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE3
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE4
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE5
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE6
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE7
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE8
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE9
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE10
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE11
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE12
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE13
+	SUBS $1, R6, R6
+	BEQ  finalize
+	STRIPE14
 
 finalize:
-	// Always process final stripe if there's remaining data (R3 > 0)
-	CBZ R3, done
-
-	// Adjust data pointer to last 64 bytes: R1 = R1 + R3 - 64
-	ADD R3, R1, R6
-	SUB $64, R6, R6
-
 	// Final key offset is 121
 	ADD $121, R2, R5
-	STRIPE(R6, 0, R5, 0)
+	STRIPE(R4, 0, R5, 0)
 
 done:
 	STORE
