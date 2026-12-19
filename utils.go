@@ -70,7 +70,17 @@ func writeU64(p ptr, o ui, v u64) {
 
 const secretSize = 192
 
+// initSecret derives the secret of a seed from the default key. The seeded
+// long-input path does this on every call.
 func initSecret(secret ptr, seed u64) {
+	if hasNEON {
+		initSecretNEON(secret, key, seed)
+		return
+	}
+	initSecretScalar(secret, seed)
+}
+
+func initSecretScalar(secret ptr, seed u64) {
 	// Stride the offset directly (i += 16) instead of indexing groups (16*i),
 	// dropping the per-iteration multiply. Trims a few percent off this fixed
 	// cost on the seeded long-input path, which re-derives the full 192-byte

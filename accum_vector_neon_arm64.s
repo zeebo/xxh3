@@ -389,3 +389,41 @@ blocks_loop:
 
 	STORE
 	RET
+
+// func initSecretNEON(secret *byte, key *byte, seed uint64)
+// secret[16i:16i+8] = key[16i:16i+8] + seed, secret[16i+8:16i+16] = key[16i+8:16i+16] - seed
+TEXT ·initSecretNEON(SB), NOSPLIT, $0-24
+	MOVD secret+0(FP), R0
+	MOVD key+8(FP), R1
+	MOVD seed+16(FP), R2
+
+	// V0 = [seed, -seed]
+	NEG  R2, R3
+	VMOV R2, V0.D[0]
+	VMOV R3, V0.D[1]
+
+	FLDPQ 0(R1), (F1, F2)
+	VADD  V0.D2, V1.D2, V1.D2
+	VADD  V0.D2, V2.D2, V2.D2
+	FSTPQ (F1, F2), 0(R0)
+	FLDPQ 32(R1), (F1, F2)
+	VADD  V0.D2, V1.D2, V1.D2
+	VADD  V0.D2, V2.D2, V2.D2
+	FSTPQ (F1, F2), 32(R0)
+	FLDPQ 64(R1), (F1, F2)
+	VADD  V0.D2, V1.D2, V1.D2
+	VADD  V0.D2, V2.D2, V2.D2
+	FSTPQ (F1, F2), 64(R0)
+	FLDPQ 96(R1), (F1, F2)
+	VADD  V0.D2, V1.D2, V1.D2
+	VADD  V0.D2, V2.D2, V2.D2
+	FSTPQ (F1, F2), 96(R0)
+	FLDPQ 128(R1), (F1, F2)
+	VADD  V0.D2, V1.D2, V1.D2
+	VADD  V0.D2, V2.D2, V2.D2
+	FSTPQ (F1, F2), 128(R0)
+	FLDPQ 160(R1), (F1, F2)
+	VADD  V0.D2, V1.D2, V1.D2
+	VADD  V0.D2, V2.D2, V2.D2
+	FSTPQ (F1, F2), 160(R0)
+	RET
