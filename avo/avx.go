@@ -33,7 +33,8 @@ func AVX() {
 		// a[0] contains merged values
 		// a[1] is the block sum used for the accum_large loop. It starts fresh each block,
 		// so the chain carried between blocks is one add plus the scramble.
-		a := [2][2]VecVirtual{{YMM(), YMM()}, {YMM(), YMM()}}
+		// a[2] is the sum of the data words. It is swapped once, when it is added to a[0].
+		a := [3][2]VecVirtual{{YMM(), YMM()}, {YMM(), YMM()}, {YMM(), YMM()}}
 
 		advance := func(n int) {
 			ADDQ(U32(n*64), data.Base)
@@ -78,9 +79,7 @@ func AVX() {
 			for i := 0; i < 16; i++ {
 				avx2accumLoaded(data, a, 64*i, loadedOffset[i*8], loadedOffset[i*8+32], true, i == 0)
 			}
-			// add a[1] to a[0]
-			VPADDQ(a[0][0], a[1][0], a[0][0])
-			VPADDQ(a[0][1], a[1][1], a[0][1])
+			avx2mergeSums(a)
 			advance(16)
 
 			avx2scramble(prime, key, a[0], 8*16)
@@ -91,15 +90,19 @@ func AVX() {
 		}
 
 		Label("accum")
+		VPXOR(a[2][0], a[2][0], a[2][0])
+		VPXOR(a[2][1], a[2][1], a[2][1])
+
+		Label("accum_stripe")
 		{
 			CMPQ(plen, Imm(64))
 			JLE(LabelRef("finalize"))
 
-			avx2accum(data, a[0], 0, 0, skey, false)
+			avx2accum(data, a, 0, 0, skey)
 			advance(1)
 			ADDQ(U32(8), skey.Base)
 
-			JMP(LabelRef("accum"))
+			JMP(LabelRef("accum_stripe"))
 		}
 
 		Label("finalize")
@@ -110,11 +113,15 @@ func AVX() {
 			SUBQ(Imm(64), data.Base)
 			ADDQ(plen, data.Base)
 
-			avx2accum(data, a[0], 0, 121, key, false)
+			avx2accum(data, a, 0, 121, key)
 		}
 
 		Label("return")
 		{
+			for n := range a[0] {
+				VPSHUFD(Imm(78), a[2][n], a[2][n])
+				VPADDQ(a[0][n], a[2][n], a[0][n])
+			}
 			VMOVDQU(a[0][0], acc.Offset(0x00))
 			VMOVDQU(a[0][1], acc.Offset(0x20))
 			VZEROUPPER()
@@ -129,7 +136,7 @@ func AVX() {
 		data := Mem{Base: Load(Param("data"), GP64())}
 		key := Mem{Base: Load(Param("key"), GP64())}
 		prime := YMM()
-		a := [2][2]VecVirtual{{YMM(), YMM()}, {YMM(), YMM()}}
+		a := [3][2]VecVirtual{{YMM(), YMM()}, {YMM(), YMM()}, {YMM(), YMM()}}
 
 		// Preload a number of keys to fill regs, and interleave them.
 		var loadedOffset = make(map[int]Op)
@@ -163,9 +170,7 @@ func AVX() {
 			for i := 0; i < 16; i++ {
 				avx2accumLoaded(data, a, 64*i, loadedOffset[i*8], loadedOffset[i*8+32], false, i == 0)
 			}
-			// add a[1] to a[0]
-			VPADDQ(a[0][0], a[1][0], a[0][0])
-			VPADDQ(a[0][1], a[1][1], a[0][1])
+			avx2mergeSums(a)
 			avx2scramble(prime, key, a[0], 8*16)
 		}
 
@@ -187,7 +192,7 @@ func AVX() {
 		key := Mem{Base: Load(Param("key"), GP64())}
 		blocks := Load(Param("blocks"), GP64())
 		prime := YMM()
-		a := [2][2]VecVirtual{{YMM(), YMM()}, {YMM(), YMM()}}
+		a := [3][2]VecVirtual{{YMM(), YMM()}, {YMM(), YMM()}, {YMM(), YMM()}}
 
 		// Preload keys as accumAVX2 does.
 		var loadedOffset = make(map[int]Op)
@@ -215,8 +220,7 @@ func AVX() {
 			for i := 0; i < 16; i++ {
 				avx2accumLoaded(data, a, 64*i, loadedOffset[i*8], loadedOffset[i*8+32], true, i == 0)
 			}
-			VPADDQ(a[0][0], a[1][0], a[0][0])
-			VPADDQ(a[0][1], a[1][1], a[0][1])
+			avx2mergeSums(a)
 			ADDQ(U32(1024), data.Base)
 			avx2scramble(prime, key, a[0], 8*16)
 
@@ -249,54 +253,48 @@ func avx2scramble(prime VecVirtual, key Mem, a [2]VecVirtual, koff int) {
 	}
 }
 
-func avx2accum(data Mem, a [2]VecVirtual, doff, koff int, key Mem, prefetch bool) {
-	y0, y1, y2, y10, y11, y12 := YMM(), YMM(), YMM(), YMM(), YMM(), YMM()
-	VMOVDQU(data.Offset(doff+0x00), y0)
-	VMOVDQU(data.Offset(doff+0x20), y10)
-	if prefetch {
-		// Prefetch once per cacheline (64 bytes), 8 iterations ahead.
-		PREFETCHT0(data.Offset(doff + 512))
+// avx2mergeSums adds the product sum a[1] and the swapped data sum a[2] of one block to a[0].
+func avx2mergeSums(a [3][2]VecVirtual) {
+	for n := range a[0] {
+		VPSHUFD(Imm(78), a[2][n], a[2][n])
+		VPADDQ(a[1][n], a[2][n], a[1][n])
+		VPADDQ(a[0][n], a[1][n], a[0][n])
 	}
-	VPXOR(key.Offset(koff+0x00), y0, y1)
-	VPXOR(key.Offset(koff+0x20), y10, y11)
-	VPSHUFD(Imm(49), y1, y2)
-	VPSHUFD(Imm(49), y11, y12)
-	VPMULUDQ(y1, y2, y1)
-	VPMULUDQ(y11, y12, y11)
-	VPSHUFD(Imm(78), y0, y0)
-	VPSHUFD(Imm(78), y10, y10)
-	// Sum product and swap first: one dependent add per stripe on a.
-	VPADDQ(y0, y1, y1)
-	VPADDQ(y10, y11, y11)
-	VPADDQ(a[0], y1, a[0])
-	VPADDQ(a[1], y11, a[1])
 }
 
-func avx2accumLoaded(data Mem, a [2][2]VecVirtual, doff int, k0, k1 Op, prefetch, initA1 bool) {
-	y0, y1, y2, y10, y11, y12 := YMM(), YMM(), YMM(), YMM(), YMM(), YMM()
-	VMOVDQU(data.Offset(doff+0x00), y0)
-	VMOVDQU(data.Offset(doff+0x20), y10)
+// avx2accum adds the products of one stripe to a[0] and its data, not swapped, to a[2].
+func avx2accum(data Mem, a [3][2]VecVirtual, doff, koff int, key Mem) {
+	for n, offset := range []int{0x00, 0x20} {
+		y0, y1 := YMM(), YMM()
+		VMOVDQU(data.Offset(doff+offset), y0)
+		VPXOR(key.Offset(koff+offset), y0, y1)
+		VPADDQ(a[2][n], y0, a[2][n])
+		VPSHUFD(Imm(49), y1, y0)
+		VPMULUDQ(y1, y0, y1)
+		VPADDQ(a[0][n], y1, a[0][n])
+	}
+}
+
+// avx2accumLoaded adds the products of one stripe to a[1] and its data, not swapped, to a[2].
+func avx2accumLoaded(data Mem, a [3][2]VecVirtual, doff int, k0, k1 Op, prefetch, first bool) {
 	if prefetch {
 		// Prefetch once per cacheline (64 bytes), one block ahead.
 		PREFETCHT0(data.Offset(doff + 1024))
 	}
-	VPXOR(k0, y0, y1)
-	VPXOR(k1, y10, y11)
-	VPSHUFD(Imm(49), y1, y2)
-	VPSHUFD(Imm(49), y11, y12)
-	VPMULUDQ(y1, y2, y1)
-	VPMULUDQ(y11, y12, y11)
-	VPSHUFD(Imm(78), y0, y0)
-	VPSHUFD(Imm(78), y10, y10)
-	if initA1 {
-		// Initialize a[1] without the carried a[0], so the next block's stripes don't wait for the scramble.
-		VPADDQ(y0, y1, a[1][0])
-		VPADDQ(y10, y11, a[1][1])
-	} else {
-		// Sum product and swap first: one dependent add per stripe on a[1].
-		VPADDQ(y0, y1, y1)
-		VPADDQ(y10, y11, y11)
-		VPADDQ(a[1][0], y1, a[1][0])
-		VPADDQ(a[1][1], y11, a[1][1])
+	for n, k := range []Op{k0, k1} {
+		y0, y1 := YMM(), YMM()
+		if first {
+			VMOVDQU(data.Offset(doff+n*0x20), a[2][n])
+			VPXOR(k, a[2][n], y1)
+			VPSHUFD(Imm(49), y1, y0)
+			VPMULUDQ(y1, y0, a[1][n])
+			continue
+		}
+		VMOVDQU(data.Offset(doff+n*0x20), y0)
+		VPXOR(k, y0, y1)
+		VPADDQ(a[2][n], y0, a[2][n])
+		VPSHUFD(Imm(49), y1, y0)
+		VPMULUDQ(y1, y0, y1)
+		VPADDQ(a[1][n], y1, a[1][n])
 	}
 }
